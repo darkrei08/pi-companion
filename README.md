@@ -10,6 +10,12 @@ When an AI agent writes most of your code, the chat driving the project becomes 
 
 This is the trick Salvatore Sanfilippo describes in [Un trucco per evitare di non capirci più nulla](https://youtu.be/r7KH74DtMnM) (2026-10-31, Italian), plus the parts the 172 comments under it argued for: a persistent transcript instead of a fork, and a model you choose instead of the most expensive one.
 
+## Architecture
+
+![pi-companion architecture: the companion extension in the working chat resolves a model and a role, writes a per-project launcher, and asks Herdr for a pane that runs a read-only Pi session on the same source tree](docs/archify/pi-companion.svg)
+
+The extension resolves the model and the tutor contract, then writes a per-project launcher and asks Herdr to run it in a pane beside yours. That pane is a second Pi session with read-only tools, its own transcript, and one confirmed way back: `dispatch_directive`.
+
 ## Install
 
 ```sh
