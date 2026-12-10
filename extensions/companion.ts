@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -10,7 +11,6 @@ import {
   renameSync,
   statSync,
   writeFileSync,
-  X_OK,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -19,6 +19,7 @@ import type {
   CreateAgentSessionOptions,
   ExtensionAPI,
   ExtensionCommandContext,
+  ExtensionContext,
   ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
@@ -418,7 +419,7 @@ function resolvePiExecutable(): string {
   for (const entry of (process.env.PATH ?? "").split(":")) {
     const candidate = resolve(entry || ".", "pi");
     try {
-      accessSync(candidate, X_OK);
+      accessSync(candidate, constants.X_OK);
       return realpathSync(candidate);
     } catch {
       // Try the next PATH entry.
@@ -527,7 +528,7 @@ function jsonField(value: unknown, ...path: string[]): unknown {
   return current;
 }
 
-function post(pi: ExtensionAPI, ctx: ExtensionCommandContext, text: string): void {
+function post(pi: ExtensionAPI, ctx: Pick<ExtensionContext, "hasUI">, text: string): void {
   pi.sendMessage({ customType: COMPANION_MESSAGE_TYPE, content: text, display: true });
   // Print mode only emits the final assistant message, so command output must go to stdout there.
   if (!ctx.hasUI) console.log(text);
@@ -647,7 +648,7 @@ type CompanionState = {
   effort: Effort;
 };
 
-function loadCompanionState(ctx: ExtensionCommandContext): CompanionState {
+function loadCompanionState(ctx: Pick<ExtensionContext, "cwd">): CompanionState {
   const agentDir = extensionAgentDir();
   const root = resolveProjectRoot(ctx.cwd);
   const paths = companionPaths(agentDir, root);
@@ -676,7 +677,10 @@ function loadCompanionState(ctx: ExtensionCommandContext): CompanionState {
   };
 }
 
-async function openCompanionPane(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
+async function openCompanionPane(
+  pi: ExtensionAPI,
+  ctx: Pick<ExtensionContext, "cwd" | "sessionManager" | "hasUI">,
+): Promise<void> {
   if (process.env[COMPANION_MARKER] === "1") throw new Error("current session is already the companion");
 
   const state = loadCompanionState(ctx);
