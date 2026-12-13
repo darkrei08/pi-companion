@@ -10,9 +10,11 @@ import companionExtension, {
   autoOpenDecision,
   buildCompanionPaneCommand,
   buildCompanionPaneScript,
+  buildHostSnapshot,
   companionPaths,
   FALLBACK_MODEL,
   formatCompanionBadge,
+  formatHostSnapshot,
   formatTokenCount,
   manualPaneInstructions,
   mergeAliasMaps,
@@ -20,6 +22,7 @@ import companionExtension, {
   parseCompanionArgs,
   parseRole,
   readAutoOpenSetting,
+  readHostSnapshot,
   projectKey,
   readAliasMap,
   readOpenRecord,
@@ -30,6 +33,8 @@ import companionExtension, {
   shellQuote,
   shouldSkipAutoOpen,
   splitDirection,
+  temporarySessionPath,
+  writeHostSnapshot,
   writeOpenRecord,
 } from "../extensions/companion.ts";
 
@@ -66,6 +71,25 @@ function registeredExtension(values) {
   return { tools, commands };
 }
 
+function registeredExtensionWithEvents() {
+  const events = new Map();
+  const commands = new Map();
+  const messages = [];
+  const extension = companionExtension({
+    on(name, handler) {
+      events.set(name, handler);
+    },
+    sendMessage(message) {
+      messages.push(message);
+    },
+    registerCommand(name, command) {
+      commands.set(name, command);
+    },
+    registerTool() {},
+  });
+  return { extension, events, commands, messages };
+}
+
 function fakeHerdr() {
   const dir = mkdtempSync(join(tmpdir(), "companion-herdr-"));
   const log = join(dir, "calls.log");
@@ -94,6 +118,8 @@ test("companionPaths nests the project under the agent dir key", () => {
   assert.equal(paths.metaPath, join(paths.dir, "meta.json"));
   assert.equal(paths.launcherPath, join(paths.dir, "launcher.sh"));
   assert.equal(paths.openRecordPath, join(paths.dir, "open.json"));
+  assert.equal(paths.openLockPath, join(paths.dir, "open.lock"));
+  assert.equal(paths.snapshotPath, join(paths.dir, "host-snapshot.json"));
 });
 
 test("mergeAliasMaps keeps the first file's value on conflict", () => {
@@ -228,6 +254,9 @@ test("parseCompanionArgs maps every documented form", () => {
   assert.deepEqual(parseCompanionArgs("   "), { kind: "usage" });
   assert.deepEqual(parseCompanionArgs("status"), { kind: "status" });
   assert.deepEqual(parseCompanionArgs("open"), { kind: "open" });
+  assert.deepEqual(parseCompanionArgs("new"), { kind: "new" });
+  assert.deepEqual(parseCompanionArgs("close"), { kind: "close" });
+  assert.deepEqual(parseCompanionArgs("snapshot"), { kind: "snapshot" });
   assert.deepEqual(parseCompanionArgs("reset"), { kind: "reset" });
   assert.deepEqual(parseCompanionArgs("auto on"), { kind: "auto", value: true });
   assert.deepEqual(parseCompanionArgs("auto off"), { kind: "auto", value: false });
@@ -281,6 +310,7 @@ const PANE_INPUT = {
   model: "gemini-3.8-flash-high",
   effort: "medium",
   roleBody: "You are the companion chat.",
+  sessionPath: "/state/companion/key/session.jsonl",
 };
 
 test("buildCompanionPaneCommand runs the stable absolute launcher path", () => {
@@ -290,7 +320,7 @@ test("buildCompanionPaneCommand runs the stable absolute launcher path", () => {
 test("buildCompanionPaneScript marks the launched session as a companion", () => {
   assert.equal(
     buildCompanionPaneScript(PANE_INPUT),
-    "#!/bin/sh\nexport PI_COMPANION_SESSION=1\nexec '/usr/local/bin/pi' \\\n  --name 'companion' \\\n  --model 'cliproxyapi/gemini-3.8-flash-high:medium' \\\n  --tools 'read,grep,find,ls,tool_search,dispatch_directive' \\\n  --append-system-prompt 'You are the companion chat.'\n",
+    "#!/bin/sh\nexport PI_COMPANION_SESSION=1\nexec '/usr/local/bin/pi' \\\n  --name 'companion' \\\n  --session '/state/companion/key/session.jsonl' \\\n  --no-mcp \\\n  --model 'cliproxyapi/gemini-3.8-flash-high:medium' \\\n  --tools 'read,grep,find,ls,dispatch_directive,host_snapshot' \\\n  --append-system-prompt 'You are the companion chat.'\n",
   );
 });
 
@@ -348,6 +378,140 @@ test("approved dispatch collapses newlines and runs herdr once for the caller pa
   }
 });
 
+test("dispatch normalizes the reason before rendering the confirmation", async () => {
+  const herdr = fakeHerdr();
+  try {
+    await withEnv(
+      {
+        PI_COMPANION_SESSION: "1",
+        PI_COMPANION_CALLER_PANE: "w7F:p1",
+        HERDR_TEST_LOG: herdr.log,
+        PATH: `${herdr.dir}:${process.env.PATH}`,
+      },
+      async () => {
+        const tool = registeredExtension().tools.find((entry) => entry.name === "dispatch_directive");
+        let confirmMessage = "";
+        const reason = `  The\u001b[31m operator\u001b[0m asked\n\nfor\t${"x".repeat(320)}  `;
+        const result = await tool.execute(
+          "call-reason",
+          { prompt: "inspect the queue", reason },
+          undefined,
+          undefined,
+          {
+            hasUI: true,
+            ui: {
+              confirm: async (_title, message) => {
+                confirmMessage = message;
+                return false;
+              },
+            },
+          },
+        );
+        assert.equal(result.isError, true);
+        assert.doesNotMatch(confirmMessage, /[\u001b\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u);
+        const reasonLine = confirmMessage.split("\n\n").find((line) => line.startsWith("Reason: "));
+        assert.match(reasonLine, /^Reason: The operator asked for x/);
+        assert.equal(reasonLine.length, "Reason: ".length + 300);
+        assert.match(reasonLine, /\.\.\.$/);
+      },
+    );
+  } finally {
+    rmSync(herdr.dir, { recursive: true, force: true });
+  }
+});
+
+test("dispatch bounds oversized control-heavy reasons before cleaning", async () => {
+  await withEnv({ PI_COMPANION_SESSION: "1", PI_COMPANION_CALLER_PANE: "w7F:p1" }, async () => {
+    const tool = registeredExtension().tools.find((entry) => entry.name === "dispatch_directive");
+    let confirmMessage = "";
+    await tool.execute(
+      "call-reason-oversized",
+      { prompt: "inspect the queue", reason: `${"\u0000".repeat(10000)}after-bound` },
+      undefined,
+      undefined,
+      { hasUI: true, ui: { confirm: async (_title, message) => ((confirmMessage = message), false) } },
+    );
+    assert.match(confirmMessage, /Reason: No reason supplied\./);
+  });
+});
+
+test("dispatch truncates long reasons without splitting a surrogate pair", async () => {
+  await withEnv({ PI_COMPANION_SESSION: "1", PI_COMPANION_CALLER_PANE: "w7F:p1" }, async () => {
+    const tool = registeredExtension().tools.find((entry) => entry.name === "dispatch_directive");
+    let confirmMessage = "";
+    await tool.execute(
+      "call-reason-emoji",
+      { prompt: "inspect the queue", reason: `${"x".repeat(296)}\u{1f600}${"tail".repeat(10)}` },
+      undefined,
+      undefined,
+      { hasUI: true, ui: { confirm: async (_title, message) => ((confirmMessage = message), false) } },
+    );
+    const reasonLine = confirmMessage.split("\n\n").find((line) => line.startsWith("Reason: "));
+    assert.match(reasonLine, /^Reason: x+\.\.\.$/u);
+    assert.ok(reasonLine.length <= "Reason: ".length + 300);
+    assert.doesNotMatch(reasonLine, /[\uD800-\uDFFF]/u);
+  });
+});
+
+test("dispatch removes terminated ANSI sequences and bidi controls from confirmation reasons", async () => {
+  await withEnv({ PI_COMPANION_SESSION: "1", PI_COMPANION_CALLER_PANE: "w7F:p1" }, async () => {
+    const tool = registeredExtension().tools.find((entry) => entry.name === "dispatch_directive");
+    let confirmMessage = "";
+    await tool.execute(
+      "call-reason-controls",
+      {
+        prompt: "inspect the queue",
+        reason:
+          "safe\u001b]8;;https://example.test\u001b\\VISIBLE\u001b]8;;\u0007 next \u009d8;;https://example.test\u009cC1-VISIBLE" +
+          " \u001bPdcs-secret\u001b\\DCS \u0090dcs-secret\u009cC1DCS" +
+          " \u001bXsos-secret\u001b\\SOS \u0098sos-secret\u009cC1SOS" +
+          " \u001b^pm-secret\u001b\\PM \u009epm-secret\u009cC1PM" +
+          " \u001b_apc-secret\u001b\\APC \u009fapc-secret\u009cC1APC \u202eevil\u202c",
+      },
+      undefined,
+      undefined,
+      { hasUI: true, ui: { confirm: async (_title, message) => ((confirmMessage = message), false) } },
+    );
+    assert.match(confirmMessage, /Reason: safeVISIBLE next C1-VISIBLE DCS C1DCS SOS C1SOS PM C1PM APC C1APC evil/);
+    assert.doesNotMatch(confirmMessage, /dcs-secret|sos-secret|pm-secret|apc-secret/);
+    assert.doesNotMatch(confirmMessage, /[\u001b\u0080-\u009f\u202a-\u202e\u2066-\u2069]/u);
+  });
+});
+
+test("dispatch keeps ordinary text after unterminated control sequences", async () => {
+  await withEnv({ PI_COMPANION_SESSION: "1", PI_COMPANION_CALLER_PANE: "w7F:p1" }, async () => {
+    const tool = registeredExtension().tools.find((entry) => entry.name === "dispatch_directive");
+    let confirmMessage = "";
+    await tool.execute(
+      "call-reason-unterminated",
+      { prompt: "inspect the queue", reason: "before \u001bPpayload and \u0090payload remain visible" },
+      undefined,
+      undefined,
+      { hasUI: true, ui: { confirm: async (_title, message) => ((confirmMessage = message), false) } },
+    );
+    assert.match(confirmMessage, /Reason: before payload and payload remain visible/);
+  });
+});
+
+test("dispatch rejects C1 and bidirectional control characters in the directive", async () => {
+  await withEnv({ PI_COMPANION_SESSION: "1", PI_COMPANION_CALLER_PANE: "w7F:p1" }, async () => {
+    const tool = registeredExtension().tools.find((entry) => entry.name === "dispatch_directive");
+    for (const prompt of ["inspect\u0085the queue", "inspect\u202ethe queue"]) {
+      let confirmed = false;
+      const result = await tool.execute(
+        "call-control",
+        { prompt, reason: "The operator asked for the next step." },
+        undefined,
+        undefined,
+        { hasUI: true, ui: { confirm: async () => (confirmed = true) } },
+      );
+      assert.equal(result.isError, true);
+      assert.match(toolText(result), /control characters/i);
+      assert.equal(confirmed, false);
+    }
+  });
+});
+
 test("declined dispatch sends nothing and returns a failed result", async () => {
   const herdr = fakeHerdr();
   try {
@@ -387,7 +551,7 @@ test("the launcher round-trips a hostile body through POSIX sh", () => {
     });
     execFileSync("sh", ["-n", launcher]);
     const output = execFileSync(launcher, { encoding: "utf8" });
-    assert.ok(output.includes("--name companion --model cliproxyapi/gemini-3.8-flash-high:medium --tools read,grep,find,ls,tool_search,dispatch_directive --append-system-prompt"));
+    assert.ok(output.includes("--name companion --session /state/companion/key/session.jsonl --no-mcp --model cliproxyapi/gemini-3.8-flash-high:medium --tools read,grep,find,ls,dispatch_directive,host_snapshot --append-system-prompt"));
     assert.ok(output.endsWith(`${body}\n`));
     assert.equal(statSync(launcher).mode & 0o777, 0o700);
   } finally {
@@ -395,10 +559,10 @@ test("the launcher round-trips a hostile body through POSIX sh", () => {
   }
 });
 
-test("readAutoOpenSetting defaults to on and respects an explicit false", () => {
+test("readAutoOpenSetting defaults to off and respects explicit true or false", () => {
   const dir = mkdtempSync(join(tmpdir(), "companion-auto-setting-"));
   try {
-    assert.equal(readAutoOpenSetting(dir), true);
+    assert.equal(readAutoOpenSetting(dir), false);
     mkdirSync(join(dir, "companion"));
     writeFileSync(join(dir, "companion", "settings.json"), JSON.stringify({ autoOpen: false }));
     assert.equal(readAutoOpenSetting(dir), false);
@@ -450,6 +614,14 @@ test("readOpenRecord returns undefined for a missing or malformed file", () => {
   }
 });
 
+test("temporarySessionPath creates a separate sortable transcript path", () => {
+  const paths = companionPaths("/agent", "/tmp/project");
+  assert.equal(
+    temporarySessionPath(paths, new Date("2026-11-08T10:11:12.123Z")),
+    join(paths.dir, "session-temporary-2026-11-08T10-11-12-123Z.jsonl"),
+  );
+});
+
 test("writeOpenRecord / readOpenRecord round-trips the record", () => {
   const dir = mkdtempSync(join(tmpdir(), "companion-open-record-"));
   try {
@@ -481,6 +653,11 @@ const OTHER_PANE = {
   cwd: PROJECT_ROOT,
   terminal_title_stripped: "\u03c0 - companion - project",
 };
+
+test("shouldSkipAutoOpen: an explicitly closed companion stays closed", () => {
+  const record = { sessionId: "sid-1", paneId: COMPANION_PANE.pane_id, timestamp: "t", state: "closed" };
+  assert.equal(shouldSkipAutoOpen("sid-1", record, [WORKING_PANE], WORKSPACE, PROJECT_ROOT), true);
+});
 
 test("shouldSkipAutoOpen: no record, no companion pane => open", () => {
   assert.equal(shouldSkipAutoOpen("sid-1", undefined, [WORKING_PANE], WORKSPACE, PROJECT_ROOT), false);
@@ -627,4 +804,260 @@ test("formatCompanionBadge leaves a line that fits the budget unchanged", () => 
   const expected = "tutor idle | m:x | 200 ctx | 1 entries";
   assert.equal(formatCompanionBadge(input), expected);
   assert.equal(formatCompanionBadge({ ...input, width: undefined }), expected);
+});
+
+test("buildHostSnapshot returns bounded follow-up context without environment data", () => {
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-1",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "working",
+    model: "cliproxyapi/model",
+    capturedAt: "2026-11-08T10:11:12.123Z",
+    entries: [
+      { type: "message", message: { role: "user", content: [{ type: "text", text: "  inspect\nthe queue\t now  " }] } },
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", name: "read" },
+            { type: "text", text: "The queue is healthy." },
+          ],
+        },
+      },
+      { type: "custom", customType: "secret", data: { token: "do-not-copy" } },
+    ],
+  });
+
+  assert.deepEqual(snapshot, {
+    version: 2,
+    source: "explicit",
+    capturedAt: "2026-11-08T10:11:12.123Z",
+    sessionId: "sid-1",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "working",
+    model: "cliproxyapi/model",
+    entryCount: 3,
+    lastEntryType: "custom",
+    latestUser: "inspect the queue now",
+    latestAssistant: "The queue is healthy.",
+    recentTools: ["read"],
+  });
+  assert.match(formatHostSnapshot(snapshot), /companion resume capsule/);
+  assert.match(formatHostSnapshot(snapshot), /source: explicit/);
+  assert.match(formatHostSnapshot(snapshot), /latest assistant: The queue is healthy\./);
+  assert.doesNotMatch(formatHostSnapshot(snapshot), /do-not-copy/);
+});
+
+test("buildHostSnapshot redacts credential-like values", () => {
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-secret",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "idle",
+    entries: [
+      {
+        type: "message",
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "token=secret-value Authorization: Bearer bearer-value \"password\": \"hunter2\" sk-12345678901234567890" }],
+        },
+      },
+    ],
+  });
+  assert.equal(snapshot.latestUser, "token=[REDACTED] Authorization: [REDACTED] \"password\": [REDACTED] [REDACTED]");
+  assert.doesNotMatch(snapshot.latestUser, /secret-value|bearer-value|hunter2|sk-123/);
+});
+
+test("buildHostSnapshot redacts PEM, URL credentials, and JWT-shaped values before normalization", () => {
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-secret-2",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "idle",
+    entries: [
+      {
+        type: "message",
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "https://alice:secret@example.test/path -----BEGIN PRIVATE KEY----- secret -----END PRIVATE KEY----- eyJheader.payload.signature" }],
+        },
+      },
+    ],
+  });
+  assert.equal(snapshot.latestUser, "https://[REDACTED]@example.test/path [REDACTED PEM] [REDACTED JWT]");
+});
+
+test("buildHostSnapshot redacts Basic authorization, AWS access keys, and arbitrary URI credentials", () => {
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-secret-3",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "idle",
+    entries: [
+      {
+        type: "message",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Authorization: Basic dXNlcjpwYXNz AKIAABCDEFGHIJKLMNOP redis://user:secret@cache.example/0 amqp://guest:guest@broker.example",
+            },
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal(
+    snapshot.latestUser,
+    "Authorization: [REDACTED] [REDACTED] redis://[REDACTED]@cache.example/0 amqp://[REDACTED]@broker.example",
+  );
+  assert.doesNotMatch(snapshot.latestUser, /dXNlcjpwYXNz|AKIA|secret|guest/);
+});
+
+test("buildHostSnapshot redacts credentials split across text blocks", () => {
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-secret-4",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "idle",
+    entries: [{ type: "message", message: { role: "user", content: [
+      { type: "text", text: "Authorization: Basic " },
+      { type: "text", text: "dXNlcjpwYXNz" },
+    ] } }],
+  });
+  assert.equal(snapshot.latestUser, "Authorization: [REDACTED]");
+  assert.doesNotMatch(snapshot.latestUser, /dXNlcjpwYXNz/);
+});
+
+test("buildHostSnapshot bounds multi-block text before redaction", () => {
+  const content = Array.from({ length: 10 }, (_, index) => ({
+    type: "text",
+    text: `${index}:${"a".repeat(500)}`,
+  }));
+  content.push({ type: "text", text: "Authorization: Basic dXNlcjpwYXNz" });
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-secret-5",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "idle",
+    entries: [{ type: "message", message: { role: "user", content } }],
+  });
+  assert.ok(snapshot.latestUser.length <= 600);
+  assert.match(snapshot.latestUser, /\.\.\.$/);
+  assert.doesNotMatch(snapshot.latestUser, /dXNlcjpwYXNz/);
+});
+
+test("buildHostSnapshot bounds huge multi-block text while keeping credentials redacted", () => {
+  const content = [{ type: "text", text: "Authorization: Basic dXNlcjpwYXNz" }];
+  for (let index = 0; index < 200; index += 1) {
+    content.push({ type: "text", text: `${index}:${"a".repeat(500)}` });
+  }
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-secret-7",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "idle",
+    entries: [{ type: "message", message: { role: "user", content } }],
+  });
+  assert.ok(snapshot.latestUser.length <= 600);
+  assert.match(snapshot.latestUser, /^Authorization: \[REDACTED\]/);
+  assert.doesNotMatch(snapshot.latestUser, /dXNlcjpwYXNz/);
+});
+
+test("buildHostSnapshot redacts a PEM block that ends beyond the snapshot input bound", () => {
+  const snapshot = buildHostSnapshot({
+    sessionId: "sid-secret-6",
+    cwd: "/root/project",
+    projectKey: "abc123",
+    phase: "idle",
+    entries: [{ type: "message", message: { role: "user", content: [
+      { type: "text", text: `prefix -----BEGIN PRIVATE KEY-----\n${"A".repeat(5000)}\n-----END PRIVATE KEY----- suffix` },
+    ] } }],
+  });
+  assert.match(snapshot.latestUser, /^prefix \[REDACTED PEM\]/);
+  assert.ok(snapshot.latestUser.length <= 600);
+  assert.doesNotMatch(snapshot.latestUser, /A{100,}|BEGIN PRIVATE KEY|END PRIVATE KEY/);
+});
+
+test("writeHostSnapshot / readHostSnapshot round-trips atomically", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "companion-snapshot-"));
+  const path = join(dir, "host-snapshot.json");
+  try {
+    const snapshot = buildHostSnapshot({
+      sessionId: "sid-2",
+      cwd: "/root/project",
+      projectKey: "abc123",
+      phase: "idle",
+      entries: [],
+      capturedAt: "2026-11-08T10:11:12.123Z",
+    });
+    writeHostSnapshot(path, snapshot);
+    assert.deepEqual(readHostSnapshot(path), snapshot);
+    assert.equal(existsSync(`${path}.${process.pid}.tmp`), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reset refuses to archive a transcript while the record says the pane is active", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "companion-reset-"));
+  const projectRoot = mkdtempSync(join(tmpdir(), "companion-reset-project-"));
+  try {
+    await withEnv({ PI_CODING_AGENT_DIR: agentDir }, async () => {
+      const paths = companionPaths(agentDir, projectRoot);
+      mkdirSync(paths.dir, { recursive: true });
+      writeFileSync(paths.sessionPath, "session\n");
+      writeOpenRecord(paths.openRecordPath, {
+        sessionId: "sid-active",
+        paneId: "pane-active",
+        timestamp: "2026-11-08T10:11:12.123Z",
+        state: "open",
+      });
+      const registered = registeredExtensionWithEvents();
+      await registered.commands.get("companion").handler("reset", { cwd: projectRoot, hasUI: true });
+      assert.equal(existsSync(paths.sessionPath), true);
+      assert.match(registered.messages.at(-1).content, /close the active pane/);
+    });
+  } finally {
+    rmSync(agentDir, { recursive: true, force: true });
+    rmSync(projectRoot, { recursive: true, force: true });
+  }
+});
+
+test("host snapshot is published only by the explicit snapshot command", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "companion-on-demand-"));
+  try {
+    await withEnv({ PI_CODING_AGENT_DIR: agentDir, PI_COMPANION_SESSION: undefined }, async () => {
+      const registered = registeredExtensionWithEvents();
+      const context = {
+        cwd: agentDir,
+        hasUI: true,
+        mode: "tui",
+        isIdle: () => true,
+        sessionManager: {
+          getSessionId: () => "sid-on-demand",
+          getEntries: () => [{ type: "message", message: { role: "user", content: "inspect this" } }],
+        },
+      };
+      await registered.events.get("turn_end")({}, context);
+      assert.equal(existsSync(companionPaths(agentDir, agentDir).snapshotPath), false);
+      await registered.commands.get("companion").handler("snapshot", context);
+      assert.equal(readHostSnapshot(companionPaths(agentDir, agentDir).snapshotPath)?.sessionId, "sid-on-demand");
+    });
+  } finally {
+    rmSync(agentDir, { recursive: true, force: true });
+  }
+});
+
+test("host_snapshot is registered only inside a companion session", async () => {
+  await withEnv({ PI_COMPANION_SESSION: "1", PI_COMPANION_CALLER_PANE: undefined }, async () => {
+    assert.equal(registeredExtension().tools.some((tool) => tool.name === "host_snapshot"), true);
+  });
+  await withEnv({ PI_COMPANION_SESSION: undefined, PI_COMPANION_CALLER_PANE: undefined }, async () => {
+    assert.equal(registeredExtension().tools.some((tool) => tool.name === "host_snapshot"), false);
+  });
 });
