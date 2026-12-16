@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "9eff1019-5b1a-41e9-8070-b2830c8ddf9e",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/candidate.json",
+  "output": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/pi-companion.html",
+  "specification": {
+    "sha256": "c4910aea828341e436c7bce00962d3eadf0c459e7a146d3c9d7975c896ec58dc",
+    "bytes": 5865
+  },
+  "artifact": {
+    "sha256": "2856afae4eb8fb3c462b6e8ef7ca6c9716b4dc8985a28000fd15b5e3bbb1c34e",
+    "bytes": 955115
+  }
+}

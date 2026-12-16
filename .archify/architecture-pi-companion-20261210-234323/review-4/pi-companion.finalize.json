@@ -1,0 +1,233 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "startedAt": "2026-12-10T22:50:34.610Z",
+  "specification": {
+    "path": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/candidate.json",
+    "sha256": "45d77a28c0098b736990b9cf3b94d8cd7a1908d2d609c0f7bbbaa9b37a9e6d69",
+    "bytes": 5920
+  },
+  "artifact": {
+    "path": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/pi-companion.html",
+    "sha256": "2856afae4eb8fb3c462b6e8ef7ca6c9716b4dc8985a28000fd15b5e3bbb1c34e",
+    "bytes": 955115
+  },
+  "stages": {
+    "validate": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": null,
+      "command": [
+        "/root/.nvm/versions/node/v22.23.4/bin/node",
+        "/root/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "architecture",
+        "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/candidate.json",
+        "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/pi-companion.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/root/.herdr/worktrees/pi-companion/docs-archify-readme",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "deliver",
+        "receiptId": "9ce1fa16-1f39-413e-aa5f-4768f523d79a",
+        "stage": "render",
+        "type": "architecture",
+        "input": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/candidate.json",
+        "output": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/pi-companion.html",
+        "error": "Architecture layout validation failed:\n- [composition/label-route-clearance] showcase architecture label \"in-process ask\" on connections[5] id \"extension-to-tutor\" \"extension\" -> \"tutor\" label \"in-process ask\" is 0px from connections[4] id \"herdr-to-tutor\" \"herdr\" -> \"tutor\" label \"launcher.sh execs pi\" segment 0 [410.5, 378] -> [410.5, 456] (label rect [341, 402, 77, 14]; minimum 4px) — if the authored labelAt are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+        "diagnostics": [
+          {
+            "code": "composition/label-route-clearance",
+            "severity": "error",
+            "message": "[composition/label-route-clearance] showcase architecture label \"in-process ask\" on connections[5] id \"extension-to-tutor\" \"extension\" -> \"tutor\" label \"in-process ask\" is 0px from connections[4] id \"herdr-to-tutor\" \"herdr\" -> \"tutor\" label \"launcher.sh execs pi\" segment 0 [410.5, 378] -> [410.5, 456] (label rect [341, 402, 77, 14]; minimum 4px) — if the authored labelAt are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 5,
+              "id": "extension-to-tutor",
+              "from": "extension",
+              "to": "tutor",
+              "path": "/connections/5/labelAt"
+            },
+            "evidence": {
+              "label": "in-process ask",
+              "otherRelationship": {
+                "diagramType": "architecture",
+                "collection": "connections",
+                "index": 4,
+                "id": "herdr-to-tutor",
+                "from": "herdr",
+                "to": "tutor"
+              },
+              "segmentIndex": 0,
+              "clearancePx": 0,
+              "minimumPx": 4,
+              "labelRect": {
+                "relation": {
+                  "id": "extension-to-tutor",
+                  "from": "extension",
+                  "to": "tutor",
+                  "label": "in-process ask",
+                  "labelAt": [
+                    380,
+                    412
+                  ]
+                },
+                "relationIndex": 5,
+                "label": "in-process ask",
+                "x": 341.4,
+                "y": 402,
+                "width": 77.2,
+                "height": 14,
+                "lx": 380,
+                "ly": 412
+              },
+              "from": [
+                410.5,
+                378
+              ],
+              "to": [
+                410.5,
+                456
+              ],
+              "verifiedRepair": {
+                "kind": "optional-release-conflicting-label-anchors",
+                "scope": "complete-architecture-compile",
+                "changes": [
+                  {
+                    "op": "remove",
+                    "path": "/connections/5/labelAt"
+                  }
+                ]
+              }
+            },
+            "supportedFixes": [
+              "if those connection label anchors are flexible, apply evidence.verifiedRepair together (remove /connections/5/labelAt) to allow automatic label placement while preserving nodes, route settings, sides, and remaining anchors",
+              "if the authored labelAt are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+            ]
+          }
+        ],
+        "provenance": "failed",
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      },
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "not-run",
+      "execution": "blocked-by-validate"
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "composition/label-route-clearance",
+      "severity": "error",
+      "message": "[composition/label-route-clearance] showcase architecture label \"in-process ask\" on connections[5] id \"extension-to-tutor\" \"extension\" -> \"tutor\" label \"in-process ask\" is 0px from connections[4] id \"herdr-to-tutor\" \"herdr\" -> \"tutor\" label \"launcher.sh execs pi\" segment 0 [410.5, 378] -> [410.5, 456] (label rect [341, 402, 77, 14]; minimum 4px) — if the authored labelAt are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 5,
+        "id": "extension-to-tutor",
+        "from": "extension",
+        "to": "tutor",
+        "path": "/connections/5/labelAt"
+      },
+      "evidence": {
+        "label": "in-process ask",
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 4,
+          "id": "herdr-to-tutor",
+          "from": "herdr",
+          "to": "tutor"
+        },
+        "segmentIndex": 0,
+        "clearancePx": 0,
+        "minimumPx": 4,
+        "labelRect": {
+          "relation": {
+            "id": "extension-to-tutor",
+            "from": "extension",
+            "to": "tutor",
+            "label": "in-process ask",
+            "labelAt": [
+              380,
+              412
+            ]
+          },
+          "relationIndex": 5,
+          "label": "in-process ask",
+          "x": 341.4,
+          "y": 402,
+          "width": 77.2,
+          "height": 14,
+          "lx": 380,
+          "ly": 412
+        },
+        "from": [
+          410.5,
+          378
+        ],
+        "to": [
+          410.5,
+          456
+        ],
+        "verifiedRepair": {
+          "kind": "optional-release-conflicting-label-anchors",
+          "scope": "complete-architecture-compile",
+          "changes": [
+            {
+              "op": "remove",
+              "path": "/connections/5/labelAt"
+            }
+          ]
+        }
+      },
+      "supportedFixes": [
+        "if those connection label anchors are flexible, apply evidence.verifiedRepair together (remove /connections/5/labelAt) to allow automatic label placement while preserving nodes, route settings, sides, and remaining anchors",
+        "if the authored labelAt are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/review-4/pi-companion.finalize.json",
+    "summaryReceipt": "/root/.herdr/worktrees/pi-companion/docs-archify-readme/.archify/architecture-pi-companion-20261210-234323/review-4/pi-companion.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "validate",
+  "finishedAt": "2026-12-10T22:50:43.182Z",
+  "durationMs": 8571,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-10T21:29:33.180Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

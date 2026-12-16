@@ -1,0 +1,235 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "pi-companion: a read-only tutor beside the working chat",
+    "locale": "en",
+    "output": ".archify/architecture-pi-companion-20261210-234323/pi-companion.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/darkrei08/pi-companion.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1014533a48543e84a90eb41f84d4febfa3b61c17"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "caller",
+      "type": "external",
+      "label": "Working chat",
+      "sublabel": "Pi TUI session in a Herdr pane",
+      "sources": [
+        {
+          "path": "README.md",
+          "line": 64,
+          "end_line": 82
+        }
+      ]
+    },
+    {
+      "id": "extension",
+      "type": "backend",
+      "label": "companion extension",
+      "sublabel": "extensions/companion.ts",
+      "tag": "command + hooks",
+      "sources": [
+        {
+          "path": "extensions/companion.ts",
+          "line": 988,
+          "end_line": 1053
+        }
+      ]
+    },
+    {
+      "id": "config",
+      "type": "database",
+      "label": "Companion config",
+      "sublabel": "role contract, alias maps, settings",
+      "tag": "first hit wins",
+      "sources": [
+        {
+          "path": "roles/companion.md",
+          "line": 1,
+          "end_line": 10
+        },
+        {
+          "path": "extensions/companion.ts",
+          "line": 137,
+          "end_line": 160
+        },
+        {
+          "path": "extensions/companion.ts",
+          "line": 194,
+          "end_line": 214
+        }
+      ]
+    },
+    {
+      "id": "state",
+      "type": "database",
+      "label": "Per-project state",
+      "sublabel": "~/.pi/agent/companion/<key>/",
+      "tag": "session, meta, launcher",
+      "sources": [
+        {
+          "path": "extensions/companion.ts",
+          "line": 236,
+          "end_line": 256
+        }
+      ]
+    },
+    {
+      "id": "herdr",
+      "type": "external",
+      "label": "Herdr",
+      "sublabel": "pane split + pane run",
+      "sources": [
+        {
+          "path": "extensions/companion.ts",
+          "line": 696,
+          "end_line": 731
+        }
+      ]
+    },
+    {
+      "id": "tutor",
+      "type": "backend",
+      "label": "Companion Pi session",
+      "sublabel": "read-only tutor, own transcript",
+      "tag": "read, grep, find, ls",
+      "sources": [
+        {
+          "path": "extensions/companion.ts",
+          "line": 558,
+          "end_line": 614
+        },
+        {
+          "path": "extensions/companion.ts",
+          "line": 26,
+          "end_line": 31
+        }
+      ]
+    },
+    {
+      "id": "project",
+      "type": "database",
+      "label": "Project source tree",
+      "sublabel": "same cwd as the working chat",
+      "sources": [
+        {
+          "path": "extensions/companion.ts",
+          "line": 593,
+          "end_line": 602
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "caller-to-extension",
+      "from": "caller",
+      "to": "extension",
+      "label": "/companion ...",
+      "variant": "emphasis"
+    },
+    {
+      "id": "extension-to-config",
+      "from": "extension",
+      "to": "config",
+      "label": "resolves model + role"
+    },
+    {
+      "id": "extension-to-state",
+      "from": "extension",
+      "to": "state",
+      "label": "writes meta.json, open.json"
+    },
+    {
+      "id": "extension-to-herdr",
+      "from": "extension",
+      "to": "herdr",
+      "label": "pane split + pane run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "herdr-to-tutor",
+      "from": "herdr",
+      "to": "tutor",
+      "label": "launcher.sh execs pi"
+    },
+    {
+      "id": "extension-to-tutor",
+      "from": "extension",
+      "to": "tutor",
+      "label": "in-process ask"
+    },
+    {
+      "id": "tutor-to-project",
+      "from": "tutor",
+      "to": "project",
+      "label": "reads source"
+    },
+    {
+      "id": "tutor-to-state",
+      "from": "tutor",
+      "to": "state",
+      "label": "appends session.jsonl"
+    },
+    {
+      "id": "tutor-to-herdr",
+      "from": "tutor",
+      "to": "herdr",
+      "label": "dispatch_directive, on confirm",
+      "variant": "security"
+    },
+    {
+      "id": "herdr-to-caller",
+      "from": "herdr",
+      "to": "caller",
+      "label": "types into prompt",
+      "fromSide": "right",
+      "toSide": "right"
+    },
+    {
+      "id": "extension-to-caller",
+      "from": "extension",
+      "to": "caller",
+      "label": "posts answer"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Read-only by construction",
+      "items": [
+        "Session is created with read, grep, find, ls only: no edit, write or shell",
+        "The pane adds tool_search and dispatch_directive, and keeps codemode off",
+        "Directives collapse to one line, reject control characters and cap at 1000 characters",
+        "tool_search reaches the MCP servers Pi knows about: codegraph and Engram above all"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Model resolution order",
+      "items": [
+        "meta.json set by /companion model, then companion/settings.json, then the role's model: line, then a built-in fallback",
+        "The role alias is skipped when the host does not define it",
+        "Effort travels on the model string, defaulting to medium"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Pane lifecycle",
+      "items": [
+        "Auto-open runs only for interactive TUI sessions inside Herdr",
+        "Skipped for RPC, print, JSON, delegated child, workflow child and companion sessions",
+        "open.json makes it idempotent per session; PI_COMPANION_SESSION=1 blocks recursion",
+        "The tutor renders a usage band below the editor"
+      ]
+    }
+  ]
+}
